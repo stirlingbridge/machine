@@ -256,6 +256,10 @@ def session_id():
     return uuid.uuid4().hex[:8]
 
 
+# How long to keep looking for leaked instances after a failure, in seconds.
+LEAK_CHECK_WAIT = 60
+
+
 def _list_session_instances(config_file, session_id):
     """Return every instance this test session created that still exists.
 
@@ -264,24 +268,48 @@ def _list_session_instances(config_file, session_id):
     """
     result = run_machine("list", "--output", "json", config_file=config_file, session_id=session_id)
     if result.returncode != 0:
-        return None  # cannot tell; do not claim a leak we did not observe
+        return None  # cannot tell
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError:
         return None
 
 
+def _find_leftovers(config_file, session_id, wait):
+    """List this session's instances, looking again for up to ``wait`` seconds
+    while there are none. Failed listings are always retried for a while.
+
+    Returns None if the provider never gave an answer.
+    """
+    start = time.monotonic()
+    while True:
+        instances = _list_session_instances(config_file, session_id)
+        if instances:
+            return instances
+        if time.monotonic() - start >= (LEAK_CHECK_WAIT if instances is None else wait):
+            return instances
+        time.sleep(5)
+
+
 @pytest.fixture(scope="module", autouse=True)
-def leak_check(config_file, session_id):
+def leak_check(request, config_file, session_id):
     """Fail the run if any instance created by these tests outlives them.
 
     A destroy that quietly fails used to leave one VM running per CI run until
     the provider's instance limit was hit (issue #102).  The teardown below both
     cleans up whatever survived and makes the leak visible.
+
+    A create that fails without a reply from the provider may still produce an
+    instance, which can take a while to be listed, so after any failure keep
+    looking for a minute before concluding that nothing was left behind.
+
+    This can't help if the run is killed; tests/e2e_sweep.py covers that.
     """
     yield
 
-    leftovers = _list_session_instances(config_file, session_id)
+    leftovers = _find_leftovers(config_file, session_id, wait=LEAK_CHECK_WAIT if request.session.testsfailed else 0)
+    if leftovers is None:
+        pytest.fail(f"Could not list instances to check for leaks. Look for any tagged machine:session:{session_id}.")
     if not leftovers:
         return
 
@@ -297,14 +325,13 @@ def leak_check(config_file, session_id):
             session_id=session_id,
         )
     still_there = _list_session_instances(config_file, session_id)
-    pytest.fail(
-        f"E2E tests leaked {len(leftovers)} instance(s): {', '.join(names)}. "
-        + (
-            f"{len(still_there)} still running after cleanup — delete manually."
-            if still_there
-            else "They were cleaned up by the leak check."
-        )
-    )
+    if still_there is None:
+        outcome = "Could not confirm that they were cleaned up — check manually."
+    elif still_there:
+        outcome = f"{len(still_there)} still running after cleanup — delete manually."
+    else:
+        outcome = "They were cleaned up by the leak check."
+    pytest.fail(f"E2E tests leaked {len(leftovers)} instance(s): {', '.join(names)}. {outcome}")
 
 
 # Markers seen in provider output when the provider itself is out of capacity for

@@ -188,7 +188,21 @@ A real stockout can't be arranged, so a region that doesn't offer the size stand
 
 Each test cleans up after itself. All test instances use unique names prefixed with `e2etest-` so they are easy to identify.
 
-A module-scoped `leak_check` fixture runs last and lists everything still tagged with the run's session id. Anything it finds is destroyed and then reported as a test failure — a leaked VM is a bug, not a warning, because a silent one accumulates until the provider's instance limit is reached (issue #102).
+A module-scoped `leak_check` fixture runs last and lists everything still tagged with the run's session id. Anything it finds is destroyed and then reported as a test failure — a leaked VM is a bug, not a warning, because a silent one accumulates until the provider's instance limit is reached (issue #102). After a failed test it keeps looking for a minute, because a create that timed out can still produce a VM.
+
+None of that runs if the job is cancelled or the runner dies, so a separate workflow (`.github/workflows/e2e-cleanup.yml`) runs `tests/e2e_sweep.py` daily for each provider. It destroys machines, and their DNS records, that:
+
+- have a name starting with `e2etest-`, and
+- are tagged `machine:created`, and
+- are more than 2 hours old (the e2e jobs time out after 30 minutes, so a running test's machine is never that old).
+
+The workflow run fails if it finds any, so that the leak gets noticed. It can be started by hand from the Actions tab, with a dry-run option. To run it locally, set the same environment variables as for the tests:
+
+```bash
+E2E_PROVIDER=vultr uv run python tests/e2e_sweep.py --dry-run
+```
+
+It doesn't remove firewalls, tags, or DNS records whose machine is already gone.
 
 ## Cost
 
