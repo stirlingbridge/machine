@@ -114,6 +114,7 @@ class GcpProvider(CloudProvider):
             ip_address=ip_address,
             status=instance.status,
             size=instance.machine_type.rsplit("/", 1)[-1],
+            created_at=instance.creation_timestamp,
         )
 
     def create_vm(self, name, region, image, size, ssh_key_names, tags, user_data) -> VM:

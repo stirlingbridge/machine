@@ -72,6 +72,7 @@ def _droplet_to_vm(droplet) -> VM:
         ip_address=droplet.ip_address,
         status=droplet.status,
         size=droplet.size_slug,
+        created_at=droplet.created_at or "",
     )
 
 

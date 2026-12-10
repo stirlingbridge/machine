@@ -1,6 +1,8 @@
 import base64
 import time
 
+import requests
+from requests.adapters import HTTPAdapter
 from vultr import Vultr, VultrException
 
 from machine.log import fatal_error, info
@@ -25,6 +27,22 @@ DESTROY_TIMEOUT = 240
 DESTROY_CONFIRM_TIMEOUT = 60
 DESTROY_POLL_INTERVAL = 5
 
+# (connect, read) timeout for API requests, in seconds.
+REQUEST_TIMEOUT = (10, 60)
+
+
+class _SlowApiAdapter(HTTPAdapter):
+    """Waits longer for a reply than the vultr package does.
+
+    The package hard-codes a 10 second timeout, and Vultr sometimes takes longer
+    than that to answer a create. It creates the instance regardless, so giving
+    up early leaves one running that nobody has the id of.
+    """
+
+    def send(self, request, **kwargs):
+        kwargs["timeout"] = REQUEST_TIMEOUT
+        return super().send(request, **kwargs)
+
 
 def _instance_to_vm(instance) -> VM:
     return VM(
@@ -35,6 +53,7 @@ def _instance_to_vm(instance) -> VM:
         ip_address=instance.get("main_ip", ""),
         status=instance.get("status", ""),
         size=instance.get("plan", ""),
+        created_at=instance.get("date_created", ""),
     )
 
 
@@ -45,6 +64,7 @@ class VultrProvider(CloudProvider):
             fatal_error("Required key 'api-key' not found in 'vultr' section of config file")
         self._api_key = provider_config["api-key"]
         self._client = Vultr(self._api_key)
+        self._client._session.mount("https://", _SlowApiAdapter())
 
     def create_vm(self, name, region, image, size, ssh_key_names, tags, user_data) -> VM:
         sshkey_ids = []
@@ -73,6 +93,11 @@ class VultrProvider(CloudProvider):
             if self.has_capacity(region, size) is False:
                 raise CapacityUnavailableError(f"Vultr has no capacity for plan {size} in region {region}: {e}")
             fatal_error(f"Error creating instance: {e}")
+        except requests.RequestException as e:
+            fatal_error(
+                f"Error: no usable reply from Vultr when creating instance '{name}': {e}\n"
+                "It may have been created anyway: check with 'machine list', and destroy it if it is not wanted."
+            )
 
         return _instance_to_vm(result)
 

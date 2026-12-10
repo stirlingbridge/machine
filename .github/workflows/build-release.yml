@@ -12,9 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: "Clone project repository"
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: "Install uv"
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: "Install Python"
         run: uv python install 3.13
       - name: "Get release tag"
@@ -28,7 +28,7 @@ jobs:
         run: |
           ./sh/build-package.sh
       - name: "Upload package as a github release"
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ steps.release-tag.outputs.release-tag }}
           draft: ${{ endsWith('build-test', github.ref ) }}

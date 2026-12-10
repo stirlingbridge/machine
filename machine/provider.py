@@ -14,6 +14,7 @@ class VM:
     ip_address: str
     status: str
     size: str = ""
+    created_at: str = ""  # ISO 8601, as the provider gives it
 
 
 @dataclass

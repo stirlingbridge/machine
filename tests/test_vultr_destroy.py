@@ -6,6 +6,7 @@ run until the account instance limit was hit (issue #102).
 """
 
 import json
+from unittest.mock import MagicMock
 
 import pytest
 import requests
@@ -56,7 +57,7 @@ def provider(monkeypatch):
     fake clock rather than waiting for it.
     """
     now = [0.0]
-    monkeypatch.setattr(vultr_module, "Vultr", lambda api_key: None)
+    monkeypatch.setattr(vultr_module, "Vultr", lambda api_key: MagicMock())
     monkeypatch.setattr(vultr_module.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(vultr_module.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
     return VultrProvider({"api-key": "test-key"})
